@@ -754,6 +754,31 @@ function outSize(w, h, mode) {
   if (Math.abs(Math.max(w, h) / Math.min(w, h) / (16 / 9) - 1) < 0.01) { if (w >= h) W = S * 16 / 9; else H = S * 16 / 9; }
   return [even(W), even(H)];
 }
+/* 저장할 때 화면(RGB)을 방송 표준 YUV(BT.709, 제한 범위 Y16~235·UV16~240)로 직접 바꾼다.
+   캔버스를 그대로 넘기면 풀 레인지(0~255)로 저장돼, 그 꼬리표를 무시하는 플레이어(KMPlayer 등)에서 어두운 곳은 더 어둡고 밝은 곳은 하얗게 날아가 보인다. */
+function rgbaToI420(rgba, W, H, out) {
+  const ysz = W * H, cw = W >> 1, ch = H >> 1, U = ysz, V = ysz + cw * ch;
+  for (let y = 0; y < H; y += 2) {
+    const r0 = (H - 1 - y) * W * 4, r1 = (H - 2 - y) * W * 4;       // readPixels 는 맨 아래 줄부터라 뒤집어 읽는다
+    let yo0 = y * W, yo1 = (y + 1) * W, co = (y >> 1) * cw;
+    for (let x = 0; x < W; x += 2) {
+      const a = r0 + x * 4, b = a + 4, c = r1 + x * 4, d = c + 4;
+      const R0 = rgba[a], G0 = rgba[a + 1], B0 = rgba[a + 2], R1 = rgba[b], G1 = rgba[b + 1], B1 = rgba[b + 2];
+      const R2 = rgba[c], G2 = rgba[c + 1], B2 = rgba[c + 2], R3 = rgba[d], G3 = rgba[d + 1], B3 = rgba[d + 2];
+      // Y = 16 + 219/255 · (0.2126R + 0.7152G + 0.0722B)   (고정소수 ·65536)
+      out[yo0] = (4096 * 256 + 11966 * R0 + 40254 * G0 + 4063 * B0 + 32768) >> 16;
+      out[yo0 + 1] = (4096 * 256 + 11966 * R1 + 40254 * G1 + 4063 * B1 + 32768) >> 16;
+      out[yo1] = (4096 * 256 + 11966 * R2 + 40254 * G2 + 4063 * B2 + 32768) >> 16;
+      out[yo1 + 1] = (4096 * 256 + 11966 * R3 + 40254 * G3 + 4063 * B3 + 32768) >> 16;
+      yo0 += 2; yo1 += 2;
+      const R = R0 + R1 + R2 + R3, G = G0 + G1 + G2 + G3, B = B0 + B1 + B2 + B3;   // 네 점의 합 (평균의 4배)
+      // Cb = 128 + 224/255 · (B − Y)/1.8556,  Cr = 128 + 224/255 · (R − Y)/1.5748   (합 기준이라 ÷4 포함)
+      out[U + co + (x >> 1)] = (128 * 65536 + (-1649 * R - 5547 * G + 7196 * B) + 32768) >> 16;
+      out[V + co + (x >> 1)] = (128 * 65536 + (7196 * R - 6536 * G - 660 * B) + 32768) >> 16;
+    }
+  }
+  return out;
+}
 let conv = null, exportAbort = false;
 function stopIfAborted() { if (exportAbort) { const e = new Error('canceled'); e.name = 'ConversionCanceledError'; throw e; } }
 function cancelExport() { exportAbort = true; if (conv) conv.cancel(); }
@@ -793,7 +818,7 @@ async function exportVideo(opt) {
   const segs = app.segs ? app.segs.map(s => ({ start: s.start, fade: s.fade, st: clone(withGlobals(s.state, g)) })) : [{ start: 0, fade: 0, st: g }];
   const ex = exportRenderer(W, H), stOf = i => segs[i].st;
   const vFirst = await vt.getFirstTimestamp().catch(() => 0);
-  let shift = null;
+  let shift = null, rawBuf = null, yuv = null;
   const at = await input.getPrimaryAudioTrack(), ap = await audioPlan(MB, at, opt.audio);
   // 저장할 곳을 골랐으면 파일에 바로 써서 몇 분짜리 4K 도 메모리에 쌓이지 않게, 아니면 메모리에 모아 다운로드
   stopIfAborted();
@@ -812,7 +837,11 @@ async function exportVideo(opt) {
         try { ex.r.upload(vf, vf.displayWidth, vf.displayHeight); } finally { vf.close(); }
         const sp = specAt(t, segs, stOf);
         ex.r.render(sp.state, { time: t, blend: sp.blend });
-        return ex.c;
+        rawBuf = ex.r.readRaw(rawBuf);
+        if (!yuv || yuv.length !== W * H * 3 / 2) yuv = new Uint8Array(W * H * 3 / 2);
+        rgbaToI420(rawBuf, W, H, yuv);
+        return new VideoFrame(yuv, { format: 'I420', codedWidth: W, codedHeight: H, timestamp: sample.microsecondTimestamp, duration: sample.microsecondDuration || undefined,
+          colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: false } });
       },
     },
     audio: ap.opts,

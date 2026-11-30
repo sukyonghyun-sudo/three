@@ -656,6 +656,15 @@ class FilmRenderer {
   }
 
   /* 화면 픽셀(위쪽 행부터, RGBA 8비트) */
+  /* 위아래가 뒤집힌 채(맨 아래 줄부터) 그대로 읽는다 — 저장할 때 색 변환에 바로 쓴다 */
+  readRaw(buf) {
+    const gl = this.gl, W = this.canvas.width, H = this.canvas.height;
+    if (!buf || buf.length !== W * H * 4) buf = new Uint8Array(W * H * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    return buf;
+  }
+
   readPixels() {
     const gl = this.gl, W = this.canvas.width, H = this.canvas.height, buf = new Uint8Array(W * H * 4);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
