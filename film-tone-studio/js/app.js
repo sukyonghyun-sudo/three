@@ -991,6 +991,25 @@ function clearCuts() {
   app.segs = [Object.assign(newSeg(0, app.segs[app.segIdx]), { start: 0 })]; app.segIdx = 0;
   segBar(); saveSoon(); toast('자른 곳을 모두 지웠어요. 지금 톤 하나로 이어져요.');
 }
+/* 전부 초기화: 필름·효과 세기·필름 크기·먼지·떨림·화면 비율·원본(로그) 설정·LUT·구간을 처음 상태로.
+   (필름 바꿔도 남는 설정과 이전에 저장된 값이 섞여 결과가 달라 보이는 것을 막는 용도. 「내 설정」에 저장한 것은 지우지 않는다) */
+function resetAll() {
+  if (!window.confirm('필름·효과·필름 크기·화면 비율·LUT·구간 나눈 것까지 모두 처음 상태로 돌릴까요? (「내 설정」에 저장한 필름은 그대로 남아요)')) return;
+  app.lut = null; renderer.setLut(null); if (exportR) exportR.r.setLut(null);
+  try { localStorage.removeItem(KEY.lut); } catch (e) {}
+  app.state = stateFor(firstPreset, null);                 // 이전 설정을 물려받지 않고 새로 만든다
+  app.base = clone(app.state); app.presetName = firstPreset.name; app.modified = false;
+  if (app.segs) {
+    try { if (segKey()) localStorage.removeItem(segKey()); } catch (e) {}
+    app.segs = [{ start: 0, fade: 0, state: clone(app.state), presetName: app.presetName, modified: false, base: clone(app.base) }]; app.segIdx = 0;
+  }
+  app.splitOn = false; app.original = false; app.hold = false;
+  $('#btnSplit').classList.remove('on'); $('#btnOrig').classList.remove('on'); placeDivider();
+  app.tab = groupOf(app.presetName); LS.set(KEY.tab, app.tab);
+  buildTabs(); buildFrames(); syncUI(); foldByState(); presetLabel(); if (app.segs) segBar();
+  app.dirty = true; thumbsSoon(); saveSoon();
+  toast('모든 설정을 처음 상태로 되돌렸어요.');
+}
 /* 구간 저장: 같은 파일(이름+크기)을 다시 열면 이어서 작업 */
 const segKey = () => (app.src && app.src.kind === 'video' ? 'fts.v2.segs:' + app.src.name + '|' + app.src.file.size : '');
 function saveSegs() {
@@ -1249,6 +1268,7 @@ $('#frames').addEventListener('wheel', ev => { if (Math.abs(ev.deltaY) > Math.ab
 $('#upExport').onclick = exportPresets;
 $('#upImport').onclick = () => $('#presetFile').click();
 $('#btnCut').onclick = () => cutAt(curTime());
+$('#btnResetAll').onclick = resetAll;
 $('#btnAutoCut').onclick = findCuts;
 $('#btnMerge').onclick = mergePrev;
 $('#btnCutClear').onclick = clearCuts;
@@ -1288,6 +1308,6 @@ window.FTS_APP = {
   stateFor, simpleSet, stepPreset, GROUPS, groupItems, runThumbs,
   readPixels: () => { draw(); return renderer.readPixels(); },
   renderer, video, setSplit, setOriginal,
-  toggleFs, isFs, cutAt, findCuts, mergePrev, clearCuts, selectSeg, specAt, liveSpec, flushSeg, seekTo, segOf,
+  resetAll, toggleFs, isFs, cutAt, findCuts, mergePrev, clearCuts, selectSeg, specAt, liveSpec, flushSeg, seekTo, segOf,
 };
 })();

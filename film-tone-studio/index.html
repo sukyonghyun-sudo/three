@@ -143,6 +143,8 @@ aside { width: 340px; flex: none; border-left: 1px solid var(--line); background
 #panel { overflow-y: auto; flex: 1; }
 #panel::-webkit-scrollbar { width: 9px; } #panel::-webkit-scrollbar-thumb { background: #333; border-radius: 5px; }
 #now { padding: 16px 18px 14px; border-bottom: 1px solid var(--line); }
+#now .k { display: flex; align-items: center; }
+#now .k .r { margin-left: auto; letter-spacing: 0; }
 #now .k { color: var(--faint); font-size: 11px; letter-spacing: .08em; }
 #nowName { font-size: 17px; font-weight: 700; margin-top: 3px; line-height: 1.3; }
 #nowName .modf { color: var(--acc); font-size: 12px; font-weight: 400; margin-left: 6px; }
@@ -405,7 +407,7 @@ body:not(.has-src) #transport { display: none; }
   <aside>
     <div id="panel">
       <div id="now">
-        <div class="k">지금 고른 필름</div>
+        <div class="k">지금 고른 필름 <button class="btn small ghost r" id="btnResetAll" title="필름·효과 세기·필름 크기·먼지·떨림·화면 비율·LUT·구간 등 모든 설정을 처음 상태로">전부 초기화</button></div>
         <div id="nowName"></div>
         <div id="nowNote"></div>
       </div>
