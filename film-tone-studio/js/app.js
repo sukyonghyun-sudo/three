@@ -898,7 +898,9 @@ async function startExport() {
     if (opt.writable) { try { await opt.writable.abort(); } catch (e2) {} }
     if (opt.handle && opt.handle.remove) opt.handle.remove().catch(() => {});
     const canceled = e && e.name === 'ConversionCanceledError' || /cancel/i.test(String(e && e.message));
-    $('#exStatus').textContent = canceled ? '취소했어요.' : '내보내기 실패: ' + (e && e.message || e);
+    const changed = e && (e.name === 'NotReadableError' || /state had changed|could not be read|NotReadable|network error/i.test(String(e.message || e)));   // 열어 둔 파일이 바뀌거나 옮겨지면 브라우저가 이런 메시지를 낸다
+    $('#exStatus').textContent = canceled ? '취소했어요.' : changed ? '원본 영상 파일이 열어 둔 사이에 바뀌었어요 (다른 프로그램이 같은 이름으로 덮어썼거나 옮긴 경우). 「닫기」를 누르고 파일을 다시 열어 주세요.'
+      : '내보내기 실패: ' + (e && e.message || e);
     $('#exStart').disabled = false;
     if (!canceled) console.error(e);
   } finally { app.exporting = false; $('#exCancel').hidden = true; }
