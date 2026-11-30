@@ -26,7 +26,7 @@ function placeStrip() {
 placeStrip();
 LAND.addEventListener('change', () => { placeStrip(); setTimeout(layout, 50); });
 let renderer;
-try { renderer = new FilmRenderer(canvas); }
+try { renderer = new FilmRenderer(canvas); renderer.mips = true; }
 catch (e) { $('#fatal').textContent = e.message; $('#fatal').hidden = false; return; }
 
 const app = {
@@ -608,9 +608,7 @@ async function loadFile(file) {
   document.body.classList.add('has-src');
   document.body.classList.toggle('is-video', app.src.kind === 'video');
   // 미리보기 크기 상한 (휴대폰은 GPU 가 약해 1280) — 저장할 땐 원본 크기로 따로 그린다
-  let w = app.src.w, h = app.src.h; const L = Math.max(w, h), cap = PHONE ? 1280 : 1920;
-  if (L > cap) { w = Math.round(w * cap / L); h = Math.round(h * cap / L); }
-  canvas.width = w; canvas.height = h;
+  canvas.width = Math.min(app.src.w, PHONE ? 1280 : 1920); canvas.height = Math.round(canvas.width * app.src.h / app.src.w);   // 곧 layout() 이 보이는 크기에 맞춘다
   srcInfo();
   $('#btnExport').hidden = app.src.kind !== 'video';
   $('#seek').max = app.src.kind === 'video' ? (video.duration || 0) : 0;
@@ -659,7 +657,8 @@ function loop() {
   if (app.src.kind === 'video') {
     if (!video.requestVideoFrameCallback && !video.paused) { app.mediaTime = video.currentTime; app.needUpload = true; }
     if (app.needUpload && video.readyState >= 2) { renderer.upload(video, app.src.w, app.src.h); app.needUpload = false; app.dirty = true; }
-    if (!seeking) $('#seek').value = video.currentTime;
+    if (!seeking) { $('#seek').value = video.currentTime; if (isFs()) $('#fsSeek').value = video.currentTime; }
+    if (isFs()) { $('#fsSeek').max = video.duration || 0; $('#fsTime').textContent = fmt(video.currentTime); }
     $('#time').textContent = fmt(video.currentTime) + ' / ' + fmt(video.duration);
     if (app.segs) {   // 조절 화면은 늘 지금 보이는 구간을 고친다
       const i = segOf(curTime(), app.segs);
@@ -678,12 +677,22 @@ function step(n) {
 }
 
 /* ───────── 화면 맞춤 · 비교 막대 ───────── */
+/* 미리보기는 화면에 보이는 실제 픽셀 수만큼 그린다 (늘려 보여서 흐려지는 것을 막는다). 원본보다 크게는 그리지 않고, 너무 크면 상한을 둔다. */
+const PREVIEW_MAX = PHONE ? 1920 : 3840;
 function layout() {
-  const r = viewer.getBoundingClientRect(), pad = r.width < 700 ? 4 : 18;
-  const k = Math.min((r.width - pad * 2) / canvas.width, (r.height - pad * 2) / canvas.height);
+  const r = viewer.getBoundingClientRect(), pad = isFs() ? 0 : r.width < 700 ? 4 : 18;   // 전체화면은 여백 없이
+  const sw = app.src ? app.src.w : canvas.width, sh = app.src ? app.src.h : canvas.height;
+  const k = Math.min((r.width - pad * 2) / sw, (r.height - pad * 2) / sh);
   if (!(k > 0)) return;
-  canvas.style.width = Math.floor(canvas.width * k) + 'px';
-  canvas.style.height = Math.floor(canvas.height * k) + 'px';
+  const cw = Math.max(2, Math.floor(sw * k)), ch = Math.max(2, Math.floor(sh * k));
+  canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+  // 그리는 크기 = 화면에 보이는 실제 픽셀과 기본 크기(PC 1920, 휴대폰 1280) 중 큰 쪽. 단 원본이나 상한보다 크게는 그리지 않는다.
+  // (줄여서 보일 때는 기본 크기로 그리고 브라우저가 줄여야 더 또렷하다)
+  const dpr = window.devicePixelRatio || 1, floor = PHONE ? 1280 : 1920;
+  let sc = Math.max(cw * dpr / sw, Math.min(1, floor / Math.max(sw, sh)));
+  sc = Math.min(1, sc, PREVIEW_MAX / Math.max(sw, sh));
+  const pw = Math.max(2, Math.round(sw * sc)), ph = Math.max(2, Math.round(sh * sc));
+  if (Math.abs(pw - canvas.width) > 1 || Math.abs(ph - canvas.height) > 1) { canvas.width = pw; canvas.height = ph; app.dirty = true; }
   placeDivider();
 }
 function placeDivider() {
@@ -1142,6 +1151,46 @@ async function findCuts() {
   finally { finding = false; btn.disabled = false; btn.textContent = label; }
 }
 
+/* ───────── 미리보기 전체화면 ─────────
+   진짜 전체화면(Fullscreen API)을 쓰고, 안 되는 기기(아이폰 등)는 화면을 꽉 채우는 방식으로 대신한다. */
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const isFs = () => fsEl() === viewer || document.body.classList.contains('fsp');
+let fsIdleTimer = 0;
+function fsShowBar() {
+  const bar = $('#fsBar'); if (bar.hidden) return;
+  bar.classList.remove('idle'); clearTimeout(fsIdleTimer);
+  fsIdleTimer = setTimeout(() => { if (video.paused === false || !app.src || app.src.kind === 'image') bar.classList.add('idle'); }, 2800);
+}
+function fsSync() {
+  const on = isFs();
+  $('#fsBar').hidden = !on; if (on) fsShowBar();
+  setTimeout(layout, 60); setTimeout(layout, 400); app.dirty = true;
+}
+async function toggleFs(want) {
+  const on = isFs(); if (want === on) return;
+  if (on) {
+    if (document.body.classList.contains('fsp')) document.body.classList.remove('fsp');
+    if (fsEl()) { try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }
+  } else {
+    const req = viewer.requestFullscreen || viewer.webkitRequestFullscreen;
+    let ok = false;
+    if (req) { try { await req.call(viewer); ok = true; } catch (e) {} }
+    if (!ok) document.body.classList.add('fsp');
+  }
+  fsSync();
+}
+document.addEventListener('fullscreenchange', fsSync); document.addEventListener('webkitfullscreenchange', fsSync);
+$('#btnFs').onclick = () => toggleFs();
+$('#fsExit').onclick = () => toggleFs(false);
+$('#fsPlay').onclick = togglePlay;
+$('#fsSeek').addEventListener('pointerdown', () => { seeking = true; }); $('#fsSeek').addEventListener('pointerup', () => { seeking = false; });
+$('#fsSeek').addEventListener('input', () => { seekTo(+$('#fsSeek').value); });
+const fsOrig = on => { app.hold = on; app.dirty = true; };
+$('#fsOrig').addEventListener('pointerdown', ev => { ev.currentTarget.setPointerCapture(ev.pointerId); fsOrig(true); });
+$('#fsOrig').addEventListener('pointerup', () => fsOrig(false)); $('#fsOrig').addEventListener('pointercancel', () => fsOrig(false)); $('#fsOrig').addEventListener('lostpointercapture', () => fsOrig(false));
+for (const ev of ['pointermove', 'pointerdown']) viewer.addEventListener(ev, () => { if (isFs()) fsShowBar(); });
+video.addEventListener('play', () => { $('#fsPlay').textContent = '❚❚'; fsShowBar(); }); video.addEventListener('pause', () => { $('#fsPlay').textContent = '▶'; fsShowBar(); });
+
 /* ───────── 알림 · 단축키 · 끌어 놓기 ───────── */
 let toastTimer = 0;
 function toast(msg) {
@@ -1156,6 +1205,8 @@ document.addEventListener('keydown', ev => {
   else if (ev.code === 'ArrowRight') { ev.preventDefault(); step(1); }
   else if (ev.key === 'b' || ev.key === 'B' || ev.key === 'ㅠ') setOriginal(!app.original);
   else if (ev.key === 's' || ev.key === 'S' || ev.key === 'ㄴ') setSplit(!app.splitOn);
+  else if ((ev.key === 'f' || ev.key === 'F' || ev.key === 'ㄹ') && app.src) toggleFs();
+  else if (ev.key === 'Escape' && document.body.classList.contains('fsp')) toggleFs(false);
   else if ((ev.key === 'c' || ev.key === 'C' || ev.key === 'ㅊ') && app.segs) cutAt(curTime());
   else if (ev.key === '[') stepPreset(-1);
   else if (ev.key === ']') stepPreset(1);
@@ -1237,6 +1288,6 @@ window.FTS_APP = {
   stateFor, simpleSet, stepPreset, GROUPS, groupItems, runThumbs,
   readPixels: () => { draw(); return renderer.readPixels(); },
   renderer, video, setSplit, setOriginal,
-  cutAt, findCuts, mergePrev, clearCuts, selectSeg, specAt, liveSpec, flushSeg, seekTo, segOf,
+  toggleFs, isFs, cutAt, findCuts, mergePrev, clearCuts, selectSeg, specAt, liveSpec, flushSeg, seekTo, segOf,
 };
 })();

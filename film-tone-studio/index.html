@@ -51,6 +51,22 @@ body.dragging #viewer::after { content: '여기에 놓으세요'; position: abso
 #origTag { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); font-size: 12px; padding: 2px 10px; background: rgba(0,0,0,.65); color: #fff;
   border-radius: 3px; pointer-events: none; letter-spacing: .05em; }
 body:not(.has-src) #holdHint { display: none; }
+.fsbtn { position: absolute; right: 10px; top: 10px; width: 36px; height: 36px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.55);
+  color: #fff; font-size: 18px; line-height: 1; padding: 0; opacity: .75; z-index: 6; }
+.fsbtn:hover { opacity: 1; border-color: var(--acc); }
+@media (pointer: coarse) { .fsbtn { width: 44px; height: 44px; font-size: 22px; } }
+/* 전체화면: 진짜 전체화면이 안 되는 기기(아이폰 등)는 화면을 꽉 채우는 방식으로 */
+#viewer:fullscreen { height: 100% !important; width: 100% !important; position: relative !important; background: #000; }
+body.fsp #viewer { position: fixed !important; inset: 0; z-index: 60; height: auto !important; width: auto !important; background: #000; box-shadow: none !important; }
+body.fsp { overflow: hidden !important; }
+#viewer:fullscreen .fsbtn, body.fsp .fsbtn, #viewer:fullscreen #holdHint, body.fsp #holdHint { display: none; }
+#fsBar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0,0,0,.75)); z-index: 7; transition: opacity .25s; }
+#fsBar.idle { opacity: 0; pointer-events: none; }
+#fsBar .tbtn { color: #fff; }
+#fsSeek { flex: 1; min-width: 60px; }
+#fsTime { font-variant-numeric: tabular-nums; color: #ddd; font-size: 12px; min-width: 72px; text-align: center; font-family: var(--mono); }
+body:not(.is-video) #fsBar .vid-only { display: none; }
 #divider { position: absolute; width: 0; cursor: ew-resize; touch-action: none; }
 #divider::before { content: ''; position: absolute; left: -1px; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.85); box-shadow: 0 0 6px rgba(0,0,0,.6); }
 #divider::after { content: ''; position: absolute; left: -12px; top: 0; bottom: 0; width: 24px; }
@@ -331,6 +347,14 @@ body:not(.has-src) #transport { display: none; }
       <div id="divider" hidden><span class="l">원본</span><span class="r">필름</span><i></i></div>
       <div id="origTag" hidden>원본</div>
       <div id="holdHint">화면을 꾹 누르고 있으면 원본</div>
+      <button id="btnFs" class="fsbtn need-src" title="미리보기를 전체화면으로 (F)" aria-label="전체화면">⛶</button>
+      <div id="fsBar" hidden>
+        <button class="tbtn vid-only" id="fsPlay" aria-label="재생 / 멈춤">▶</button>
+        <input type="range" id="fsSeek" class="vid-only" min="0" max="0" step="0.001" value="0">
+        <span id="fsTime" class="vid-only">00:00.00</span>
+        <button class="tbtn" id="fsOrig" title="원본 보기 (누르고 있는 동안)">원본</button>
+        <button class="tbtn" id="fsExit">나가기 ✕</button>
+      </div>
       <div id="drop">
         <b class="pc-only">영상이나 사진을 여기에 끌어다 놓으세요</b>
         <b class="m-only">영상이나 사진을 골라 주세요</b>

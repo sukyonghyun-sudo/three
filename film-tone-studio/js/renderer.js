@@ -483,6 +483,10 @@ class FilmRenderer {
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    if (this.mips) {      // 미리보기: 원본보다 작게 그릴 때 번짐·깨짐 없이 줄이려고 밉맵을 만든다
+      gl.generateMipmap(gl.TEXTURE_2D);
+      if (!this.mipSet) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); this.mipSet = true; }
+    }
     this.srcW = w; this.srcH = h;
   }
 
